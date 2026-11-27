@@ -1016,14 +1016,14 @@ body.dark .table tbody tr:nth-child(even){background:rgba(140,82,255,.06)}
             <div class="login-form-wrap">
                 <div class="login-form-header">
                     <h1 class="login-title" id="loginTitle">Bem-vindo ao VULP+ Estudos</h1>
-                    <p class="login-subtitle">Entre com suas credenciais para continuar sua jornada.</p>
+                    <p class="login-subtitle" id="loginSubtitle">Entre com seu e-mail e senha para continuar sua jornada.</p>
                 </div>
                 <form id="loginForm" novalidate>
                     <div class="login-field">
-                        <label for="loginUser">Login</label>
+                        <label for="loginUser">E-mail de acesso</label>
                         <div class="login-input-wrap">
-                            <i class="fas fa-user login-input-icon"></i>
-                            <input type="text" id="loginUser" placeholder="Digite seu login" autocomplete="username" spellcheck="false" autocapitalize="off" />
+                            <i class="fas fa-envelope login-input-icon"></i>
+                            <input type="email" id="loginUser" placeholder="voce@exemplo.com" autocomplete="email" spellcheck="false" autocapitalize="off" required />
                         </div>
                     </div>
                     <div class="login-field">
@@ -1034,6 +1034,13 @@ body.dark .table tbody tr:nth-child(even){background:rgba(140,82,255,.06)}
                             <button type="button" class="toggle-pass" id="togglePass" aria-label="Mostrar senha"><i class="fas fa-eye"></i></button>
                         </div>
                     </div>
+                    <div class="login-field" id="confirmPassField" hidden>
+                        <label for="loginPassConfirm">Confirme a senha</label>
+                        <div class="login-input-wrap">
+                            <i class="fas fa-lock login-input-icon"></i>
+                            <input type="password" id="loginPassConfirm" placeholder="Repita sua senha" autocomplete="new-password" />
+                        </div>
+                    </div>
                     <div class="login-error" id="loginError" role="alert"></div>
                     <button type="submit" class="btn-login" id="btnLoginSubmit">
                         <span>Entrar</span>
@@ -1041,7 +1048,7 @@ body.dark .table tbody tr:nth-child(even){background:rgba(140,82,255,.06)}
                     </button>
                 </form>
                 <div class="login-back">
-                    <button type="button" id="btnSkipLogin"><i class="fas fa-user-shield"></i> Acesso rápido (legado)</button>
+                    <button type="button" id="btnAuthMode"><i class="fas fa-user-plus"></i> Criar minha conta</button>
                 </div>
             </div>
             <div class="login-left-footer">© <span id="loginYear"></span> VULP+ Estudos</div>
@@ -1865,15 +1872,19 @@ body.dark .table tbody tr:nth-child(even){background:rgba(140,82,255,.06)}
 <audio id="audioVictory" preload="auto" src="https://assets.mixkit.co/sfx/preview/mixkit-winning-chimes-2015.mp3"></audio>
 <audio id="audioTrophy" preload="auto" src="https://res.cloudinary.com/dk8ta3dfy/video/upload/v1792871460/campe%C3%A3o_kbuey6.mp3"></audio>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script>
 (function(){
 'use strict';
 
 const STORAGE_KEY = 'vulp_estudos_v2';
 const STORAGE_KEY_LEGACY = 'jornada_data';
-const SESSION_KEY = 'vulp_estudos_session';
 const THEME_KEY = 'vulp_estudos_tema';
-const CREDENCIAIS = { user:'vocevulp', pass:'vulp123456' };
+const SUPABASE_URL = 'https://hteevwsxwxlumlglpezr.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_dncVl5pUyAsJnKs70ZkJPg_jaRnUeg0';
+const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
+});
 const CICLO_CORES = ['#8c52ff','#16a34a','#d97706','#dc2626','#6354c9','#06b6d4','#a17bff','#f59e0b','#10b981','#ec4899','#14b8a6','#f97316'];
 
 function gerarId(){ return Date.now().toString(36) + Math.random().toString(36).substr(2,6); }
@@ -1974,7 +1985,6 @@ function getDefaultData(){
     return {
         versao: 6,
         usuario: { nome:'Estudante', concurso:'', dataProva:'' },
-        senhaLocal: '',
         disciplinas: [],
         sessoes: [],
         cronograma: [],
@@ -2013,7 +2023,6 @@ function migrarLegado(legacy){
     novo.usuario.nome = legacy.usuario?.nome || 'Estudante';
     novo.usuario.concurso = legacy.concurso?.nome || '';
     novo.usuario.dataProva = legacy.concurso?.dataProva || '';
-    novo.senhaLocal = legacy.senha || '';
     if(legacy.disciplinas && Array.isArray(legacy.disciplinas)){
         novo.disciplinas = legacy.disciplinas.map((d, i) => ({
             id: d.id || gerarId(), nome: d.nome, ativo: d.ativo !== false, ordem: d.ordem !== undefined ? d.ordem : i,
@@ -2125,7 +2134,9 @@ function carregarDados(){
 function salvarDados(){
     try{
         if(state.qg) state.data.qg = state.qg;
+        delete state.data.senhaLocal;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+        Cloud.scheduleSave();
     }catch(e){ console.warn('Erro ao salvar:', e); }
 }
 
@@ -2254,27 +2265,120 @@ const UltraLoader = {
     }
 };
 
-const Auth = {
-    isLoggedIn(){ try{ return sessionStorage.getItem(SESSION_KEY) === '1'; }catch{ return false; } },
-    login(user, pass){
-        const u = String(user||'').trim().toLowerCase();
-        const p = String(pass||'');
-        if(u === CREDENCIAIS.user && p === CREDENCIAIS.pass){
-            try{ sessionStorage.setItem(SESSION_KEY,'1'); }catch{}
-            state.user = 'Estudante';
-            return { ok:true };
-        }
-        if(state.data.senhaLocal && p === state.data.senhaLocal){
-            try{ sessionStorage.setItem(SESSION_KEY,'1'); }catch{}
-            state.user = state.data.usuario.nome || 'Estudante';
-            return { ok:true };
-        }
-        return { ok:false, msg:'Credenciais inválidas. Verifique login e senha.' };
+const Cloud = {
+    _saveTimer: null,
+    _saving: false,
+    _savePending: false,
+    _lastPayload: null,
+    _loadErrorShown: false,
+    _saveErrorShown: false,
+
+    enabled(){ return !!supabaseClient; },
+    payload(){
+        if(state.qg) state.data.qg = state.qg;
+        const copy = JSON.parse(JSON.stringify(state.data));
+        // Senhas antigas do modo local jamais são enviadas nem mantidas no backup.
+        delete copy.senhaLocal;
+        return copy;
     },
-    logout(){ try{ sessionStorage.removeItem(SESSION_KEY); }catch{} state.user = null; }
+    async load(){
+        if(!this.enabled() || !state.user) return false;
+        const { data, error } = await supabaseClient
+            .from('study_states')
+            .select('data')
+            .eq('user_id', state.user.id)
+            .maybeSingle();
+        if(error){
+            if(!this._loadErrorShown){ console.error('Erro ao carregar dados da nuvem:', error); this._loadErrorShown = true; }
+            return false;
+        }
+        if(!data?.data) return false;
+        state.data = data.data;
+        delete state.data.senhaLocal;
+        state.qg = state.data.qg || getDefaultData().qg;
+        state.data.qg = state.qg;
+        this._lastPayload = JSON.stringify(this.payload());
+        return true;
+    },
+    scheduleSave(delay = 1200){
+        if(!this.enabled() || !state.user) return;
+        clearTimeout(this._saveTimer);
+        this._saveTimer = setTimeout(() => this.saveNow(), delay);
+    },
+    async saveNow(){
+        if(!this.enabled() || !state.user) return false;
+        if(this._saving){ this._savePending = true; return false; }
+        const payload = this.payload();
+        const serialized = JSON.stringify(payload);
+        if(serialized === this._lastPayload) return true;
+        this._saving = true;
+        try{
+            const { error } = await supabaseClient.from('study_states').upsert({
+                user_id: state.user.id,
+                data: payload
+            }, { onConflict:'user_id' });
+            if(error) throw error;
+            this._lastPayload = serialized;
+            this._saveErrorShown = false;
+            return true;
+        }catch(error){
+            console.error('Erro ao salvar dados na nuvem:', error);
+            if(!this._saveErrorShown){ toast('Não foi possível sincronizar agora. Seus dados continuam neste dispositivo e serão reenviados.', 'error'); this._saveErrorShown = true; }
+            return false;
+        }finally{
+            this._saving = false;
+            if(this._savePending){ this._savePending = false; this.scheduleSave(0); }
+        }
+    }
 };
 
-window.addEventListener('pagehide', function(){ try { sessionStorage.removeItem(SESSION_KEY); } catch(e){} });
+const Auth = {
+    email(value){ return String(value || '').trim().toLowerCase(); },
+    validEmail(value){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); },
+    async restoreSession(){
+        if(!supabaseClient) return false;
+        const { data, error } = await supabaseClient.auth.getSession();
+        if(error || !data.session) return false;
+        state.user = data.session.user;
+        const loaded = await Cloud.load();
+        if(!loaded) await Cloud.saveNow();
+        return true;
+    },
+    async login(email, password){
+        const login = this.email(email);
+        if(!this.validEmail(login)) return { ok:false, msg:'Informe um e-mail válido.' };
+        if(!password) return { ok:false, msg:'Informe sua senha.' };
+        if(!supabaseClient) return { ok:false, msg:'Não foi possível carregar o serviço de acesso. Atualize a página e tente novamente.' };
+        const { data, error } = await supabaseClient.auth.signInWithPassword({ email:login, password });
+        if(error || !data.user) return { ok:false, msg:'E-mail ou senha inválidos.' };
+        state.user = data.user;
+        const loaded = await Cloud.load();
+        if(!loaded) await Cloud.saveNow();
+        return { ok:true };
+    },
+    async signUp(email, password){
+        const login = this.email(email);
+        if(!this.validEmail(login)) return { ok:false, msg:'Informe um e-mail válido para criar sua conta.' };
+        if(String(password || '').length < 8) return { ok:false, msg:'Crie uma senha com pelo menos 8 caracteres.' };
+        if(!supabaseClient) return { ok:false, msg:'Não foi possível carregar o serviço de acesso. Atualize a página e tente novamente.' };
+        const { data, error } = await supabaseClient.auth.signUp({
+            email: login,
+            password,
+            options: { emailRedirectTo: window.location.origin }
+        });
+        if(error) return { ok:false, msg: error.message || 'Não foi possível criar sua conta.' };
+        if(!data.session) return { ok:true, confirmation:true, msg:'Conta criada. Confira seu e-mail para confirmar o cadastro e depois entre.' };
+        state.user = data.user;
+        const loaded = await Cloud.load();
+        if(!loaded) await Cloud.saveNow();
+        return { ok:true };
+    },
+    async logout(){
+        if(supabaseClient) await supabaseClient.auth.signOut();
+        state.user = null;
+        Cloud._lastPayload = null;
+    }
+};
 
 function aplicarTemaSalvo(){ try{ if(localStorage.getItem(THEME_KEY) === 'dark') document.body.classList.add('dark'); }catch{} atualizarIconeTema(); }
 function atualizarIconeTema(){ const icon = document.querySelector('#themeToggle i'); if(icon) icon.className = document.body.classList.contains('dark') ? 'fas fa-sun' : 'fas fa-moon'; }
@@ -5911,36 +6015,68 @@ function bindLogin(){
     const form = document.getElementById('loginForm');
     const err = document.getElementById('loginError');
     const pass = document.getElementById('loginPass');
+    const passConfirm = document.getElementById('loginPassConfirm');
     const user = document.getElementById('loginUser');
     const toggle = document.getElementById('togglePass');
+    const modeBtn = document.getElementById('btnAuthMode');
+    const confirmField = document.getElementById('confirmPassField');
+    let mode = 'login';
+    const setMode = nextMode => {
+        mode = nextMode;
+        const creating = mode === 'signup';
+        document.getElementById('loginTitle').textContent = creating ? 'Crie sua conta' : 'Bem-vindo ao VULP+ Estudos';
+        document.getElementById('loginSubtitle').textContent = creating ? 'Use seu e-mail e uma senha forte. Seus registros ficarão disponíveis em qualquer dispositivo.' : 'Entre com seu e-mail e senha para continuar sua jornada.';
+        confirmField.hidden = !creating;
+        pass.autocomplete = creating ? 'new-password' : 'current-password';
+        document.getElementById('btnLoginSubmit').innerHTML = creating ? '<span>Criar conta</span><i class="fas fa-user-plus"></i>' : '<span>Entrar</span><i class="fas fa-arrow-right-to-bracket"></i>';
+        modeBtn.innerHTML = creating ? '<i class="fas fa-arrow-right-to-bracket"></i> Já tenho uma conta' : '<i class="fas fa-user-plus"></i> Criar minha conta';
+        err.classList.remove('show');
+        err.textContent = '';
+        err.style.background = '';
+        err.style.borderLeftColor = '';
+        passConfirm.value = '';
+    };
     toggle.onclick = () => {
         const isPass = pass.type === 'password';
         pass.type = isPass ? 'text' : 'password';
         toggle.innerHTML = isPass ? '<i class="fas fa-eye-slash"></i>' : '<i class="fas fa-eye"></i>';
         pass.focus();
     };
-    [user, pass].forEach(el => el.addEventListener('input', () => { err.classList.remove('show'); err.textContent = ''; }));
+    modeBtn.onclick = () => setMode(mode === 'login' ? 'signup' : 'login');
+    [user, pass, passConfirm].forEach(el => el.addEventListener('input', () => { err.classList.remove('show'); err.textContent = ''; }));
     form.onsubmit = async (ev) => {
         ev.preventDefault();
         err.classList.remove('show');
         const btn = document.getElementById('btnLoginSubmit');
         btn.disabled = true;
-        btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i><span>Entrando...</span>';
-        await new Promise(r=>setTimeout(r, 300));
-        const result = Auth.login(user.value, pass.value);
+        btn.innerHTML = `<i class="fas fa-circle-notch fa-spin"></i><span>${mode === 'signup' ? 'Criando conta...' : 'Entrando...'}</span>`;
+        if(mode === 'signup' && pass.value !== passConfirm.value){
+            err.textContent = 'As senhas não coincidem.';
+            err.classList.add('show');
+            btn.disabled = false;
+            btn.innerHTML = '<span>Criar conta</span><i class="fas fa-user-plus"></i>';
+            return;
+        }
+        const result = mode === 'signup' ? await Auth.signUp(user.value, pass.value) : await Auth.login(user.value, pass.value);
         if(!result.ok){
             err.textContent = result.msg;
             err.classList.add('show');
             btn.disabled = false;
-            btn.innerHTML = '<span>Entrar</span><i class="fas fa-arrow-right-to-bracket"></i>';
+            btn.innerHTML = mode === 'signup' ? '<span>Criar conta</span><i class="fas fa-user-plus"></i>' : '<span>Entrar</span><i class="fas fa-arrow-right-to-bracket"></i>';
             pass.value = '';
             return;
         }
+        if(result.confirmation){
+            setMode('login');
+            err.textContent = result.msg;
+            err.classList.add('show');
+            err.style.background = 'rgba(22,163,74,.18)';
+            err.style.borderLeftColor = '#22c55e';
+            btn.disabled = false;
+            btn.innerHTML = '<span>Entrar</span><i class="fas fa-arrow-right-to-bracket"></i>';
+            return;
+        }
         await entrarNoApp();
-    };
-    document.getElementById('btnSkipLogin').onclick = async () => {
-        if(state.data.senhaLocal){ toast('Use a senha local definida anteriormente.','info'); }
-        else{ Auth.login(CREDENCIAIS.user, CREDENCIAIS.pass); await entrarNoApp(); }
     };
 }
 async function entrarNoApp(){
@@ -5958,8 +6094,9 @@ async function entrarNoApp(){
     renderDashboard();
     UltraLoader.hide();
 }
-function logout(){
-    Auth.logout();
+async function logout(){
+    await Cloud.saveNow();
+    await Auth.logout();
     zerarCronometro();
     document.getElementById('appContainer').style.display = 'none';
     document.getElementById('loginOverlay').classList.remove('hidden');
@@ -6155,16 +6292,27 @@ window.App = {
     Ciclo
 };
 
-function init(){
+async function init(){
     aplicarTemaSalvo();
     state.data = carregarDados();
+    delete state.data.senhaLocal;
     QG.ensure();
     Multibancas.ensure();
     App.Ciclo.ensure();
     state.qg = state.data.qg;
     QGAudio.init();
     salvarDados();
-    if(Auth.isLoggedIn()){
+    bindLogin();
+    bindEventos();
+    bindAjuda();
+    document.getElementById('loginYear').textContent = new Date().getFullYear();
+    const hasSession = await Auth.restoreSession();
+    if(hasSession){
+        QG.ensure();
+        Multibancas.ensure();
+        App.Ciclo.ensure();
+        state.qg = state.data.qg;
+        QGAudio.init();
         document.getElementById('loginOverlay').classList.add('hidden');
         document.getElementById('appContainer').style.display = 'flex';
         state.paginaAtual = 'dashboard';
@@ -6173,10 +6321,6 @@ function init(){
         document.getElementById('loginOverlay').classList.remove('hidden');
     }
     setTimeout(()=>document.getElementById('splashOverlay').classList.add('hidden'), 1200);
-    bindLogin();
-    bindEventos();
-    bindAjuda();
-    document.getElementById('loginYear').textContent = new Date().getFullYear();
     if(typeof Chart !== 'undefined') setTimeout(()=>{ Charts.init(); QG.renderAllCharts(); }, 300);
 }
 
